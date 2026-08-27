@@ -1,0 +1,1 @@
+../../03-srs/smart_campus_srs_deck.md
