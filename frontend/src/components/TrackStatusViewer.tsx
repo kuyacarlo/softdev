@@ -132,7 +132,10 @@ export function TrackStatusViewer({ token }: Props) {
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
             <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-100">
               <dt className="text-stone-500 font-medium">Event Date</dt>
-              <dd className="text-stone-900 font-bold font-mono text-base mt-1">{data.eventDate}</dd>
+              <dd className="text-stone-900 font-bold font-mono text-base mt-1">
+                {data.eventDate}
+                {data.eventTime && <span className="text-stone-500 font-normal ml-1.5">· {data.eventTime}</span>}
+              </dd>
             </div>
             <div className="p-3.5 rounded-lg bg-stone-50 border border-stone-100">
               <dt className="text-stone-500 font-medium">Headcount</dt>
@@ -175,6 +178,33 @@ export function TrackStatusViewer({ token }: Props) {
             )}
           </div>
         </div>
+
+        {/* Status Timeline */}
+        {data.statusHistory && data.statusHistory.length > 0 && (
+          <div>
+            <h3 className="text-sm font-semibold text-stone-900 uppercase tracking-wider mb-4 border-b border-stone-100 pb-2">
+              Status Timeline
+            </h3>
+            <ol className="space-y-3">
+              {data.statusHistory.map((ev, i) => (
+                <li key={ev.eventId} className="flex items-start space-x-3 text-xs">
+                  <span
+                    className={`mt-0.5 w-2 h-2 rounded-full flex-shrink-0 ${
+                      i === data.statusHistory!.length - 1 ? 'bg-amber-600' : 'bg-stone-300'
+                    }`}
+                  />
+                  <div>
+                    <span className="font-semibold text-stone-900">
+                      {ev.fromStatus ? `${ev.fromStatus} → ${ev.toStatus}` : ev.toStatus}
+                    </span>
+                    {ev.notes && <span className="text-stone-500 ml-1.5">{ev.notes}</span>}
+                    <div className="text-stone-400 font-mono mt-0.5">{ev.createdAt}</div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
 
         {/* Notes */}
         {data.designThemeNotes && (

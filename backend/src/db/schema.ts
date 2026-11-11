@@ -18,8 +18,17 @@ export const cateringPackages = sqliteTable('catering_package', {
   basePrice: real('base_price').notNull(),
   minPax: integer('min_pax').notNull().default(30),
   isAvailable: integer('is_available', { mode: 'boolean' }).notNull().default(true),
-  inclusions: text('inclusions'), // JSON string array of inclusions
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// Normalized package inclusions, one row per bullet, ordered per package
+export const packageInclusions = sqliteTable('package_inclusion', {
+  inclusionId: integer('inclusion_id').primaryKey({ autoIncrement: true }),
+  packageId: integer('package_id')
+    .notNull()
+    .references(() => cateringPackages.packageId, { onDelete: 'cascade' }),
+  inclusionText: text('inclusion_text').notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
 });
 
 // Administrator staff accounts table
@@ -39,6 +48,7 @@ export const bookings = sqliteTable('booking', {
   packageId: integer('package_id').notNull().references(() => cateringPackages.packageId, { onDelete: 'restrict' }),
   approvedBy: integer('approved_by').references(() => administrators.adminId, { onDelete: 'set null' }),
   eventDate: text('event_date').notNull(), // ISO Date string: YYYY-MM-DD
+  eventTime: text('event_time'), // Optional HH:MM time of day
   venueLocation: text('venue_location').notNull(),
   guestCount: integer('guest_count').notNull(),
   designThemeNotes: text('design_theme_notes'),
@@ -49,6 +59,19 @@ export const bookings = sqliteTable('booking', {
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+// Append-only audit trail of booking status transitions
+export const bookingStatusEvents = sqliteTable('booking_status_event', {
+  eventId: integer('event_id').primaryKey({ autoIncrement: true }),
+  bookingId: integer('booking_id')
+    .notNull()
+    .references(() => bookings.bookingId, { onDelete: 'cascade' }),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status').notNull(),
+  notes: text('notes'),
+  changedBy: integer('changed_by').references(() => administrators.adminId, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 // Drizzle relational mappings
 export const customersRelations = relations(customers, ({ many }) => ({
   bookings: many(bookings),
@@ -56,13 +79,22 @@ export const customersRelations = relations(customers, ({ many }) => ({
 
 export const cateringPackagesRelations = relations(cateringPackages, ({ many }) => ({
   bookings: many(bookings),
+  inclusions: many(packageInclusions),
+}));
+
+export const packageInclusionsRelations = relations(packageInclusions, ({ one }) => ({
+  package: one(cateringPackages, {
+    fields: [packageInclusions.packageId],
+    references: [cateringPackages.packageId],
+  }),
 }));
 
 export const administratorsRelations = relations(administrators, ({ many }) => ({
   approvedBookings: many(bookings),
+  statusChanges: many(bookingStatusEvents),
 }));
 
-export const bookingsRelations = relations(bookings, ({ one }) => ({
+export const bookingsRelations = relations(bookings, ({ one, many }) => ({
   customer: one(customers, {
     fields: [bookings.customerId],
     references: [customers.customerId],
@@ -73,6 +105,18 @@ export const bookingsRelations = relations(bookings, ({ one }) => ({
   }),
   reviewer: one(administrators, {
     fields: [bookings.approvedBy],
+    references: [administrators.adminId],
+  }),
+  statusEvents: many(bookingStatusEvents),
+}));
+
+export const bookingStatusEventsRelations = relations(bookingStatusEvents, ({ one }) => ({
+  booking: one(bookings, {
+    fields: [bookingStatusEvents.bookingId],
+    references: [bookings.bookingId],
+  }),
+  changedByAdmin: one(administrators, {
+    fields: [bookingStatusEvents.changedBy],
     references: [administrators.adminId],
   }),
 }));
@@ -86,3 +130,7 @@ export type AdministratorRecord = typeof administrators.$inferSelect;
 export type NewAdministratorRecord = typeof administrators.$inferInsert;
 export type BookingRecord = typeof bookings.$inferSelect;
 export type NewBookingRecord = typeof bookings.$inferInsert;
+export type PackageInclusionRecord = typeof packageInclusions.$inferSelect;
+export type NewPackageInclusionRecord = typeof packageInclusions.$inferInsert;
+export type BookingStatusEventRecord = typeof bookingStatusEvents.$inferSelect;
+export type NewBookingStatusEventRecord = typeof bookingStatusEvents.$inferInsert;

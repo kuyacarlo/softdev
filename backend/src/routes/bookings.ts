@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { eq, and, gte, lte, desc } from 'drizzle-orm';
+import { eq, and, gte, lte, desc, asc } from 'drizzle-orm';
 import { getDb } from '../db/index.js';
-import { bookings, customers, cateringPackages } from '../db/schema.js';
+import { bookings, customers, cateringPackages, packageInclusions, bookingStatusEvents } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
 import type { AppContext } from '../types/env.js';
 import {
@@ -18,16 +18,22 @@ import {
 
 export const bookingRoutes = new OpenAPIHono<AppContext>();
 
-// Helper to format booking record with nested customer and package
+// Mount admin auth guards before any handler is registered. Hono's router
+// matches in registration order, so a guard added after its route would
+// never run for that route — it would only protect requests that happen to
+// match a different, later-registered handler on the same path.
+bookingRoutes.use('/', async (c, next) => {
+  if (c.req.method === 'GET') return requireAuth(c, next);
+  return next();
+});
+bookingRoutes.use('/:id', requireAuth);
+bookingRoutes.use('/:id/status', requireAuth);
+
+// Helper to format booking record with nested customer, package, and status audit trail
 function formatBooking(record: any) {
-  let inclusionsArray: string[] | undefined = undefined;
-  if (record.package?.inclusions) {
-    try {
-      inclusionsArray = JSON.parse(record.package.inclusions);
-    } catch {
-      inclusionsArray = [record.package.inclusions];
-    }
-  }
+  const inclusionsArray: string[] | undefined = record.package?.inclusions?.map(
+    (i: { inclusionText: string }) => i.inclusionText
+  );
 
   return {
     bookingId: record.bookingId,
@@ -35,6 +41,7 @@ function formatBooking(record: any) {
     packageId: record.packageId,
     approvedBy: record.approvedBy ?? null,
     eventDate: record.eventDate,
+    eventTime: record.eventTime ?? null,
     venueLocation: record.venueLocation,
     guestCount: record.guestCount,
     designThemeNotes: record.designThemeNotes ?? null,
@@ -64,6 +71,14 @@ function formatBooking(record: any) {
           createdAt: record.package.createdAt,
         }
       : undefined,
+    statusHistory: record.statusEvents?.map((e: any) => ({
+      eventId: e.eventId,
+      fromStatus: e.fromStatus,
+      toStatus: e.toStatus,
+      notes: e.notes,
+      changedByUsername: e.changedByAdmin?.username ?? null,
+      createdAt: e.createdAt,
+    })),
   };
 }
 
@@ -160,6 +175,7 @@ bookingRoutes.openapi(createBookingRoute, async (c) => {
       customerId: customer.customerId,
       packageId: data.packageId,
       eventDate: data.eventDate,
+      eventTime: data.eventTime || null,
       venueLocation: data.venueLocation,
       guestCount: data.guestCount,
       designThemeNotes: data.designThemeNotes || null,
@@ -168,6 +184,14 @@ bookingRoutes.openapi(createBookingRoute, async (c) => {
       status: 'Pending',
     })
     .returning();
+
+  // Open the audit trail with the initial status event
+  await db.insert(bookingStatusEvents).values({
+    bookingId: newBooking.bookingId,
+    fromStatus: null,
+    toStatus: 'Pending',
+    notes: 'Booking request received',
+  });
 
   return c.json(
     {
@@ -225,7 +249,8 @@ bookingRoutes.openapi(listBookingsRoute, async (c) => {
     where: query,
     with: {
       customer: true,
-      package: true,
+      package: { with: { inclusions: { orderBy: [asc(packageInclusions.sortOrder)] } } },
+      statusEvents: { with: { changedByAdmin: true }, orderBy: [asc(bookingStatusEvents.createdAt)] },
     },
     orderBy: [desc(bookings.createdAt)],
   });
@@ -276,7 +301,8 @@ bookingRoutes.openapi(getBookingRoute, async (c) => {
     where: eq(bookings.bookingId, id),
     with: {
       customer: true,
-      package: true,
+      package: { with: { inclusions: { orderBy: [asc(packageInclusions.sortOrder)] } } },
+      statusEvents: { with: { changedByAdmin: true }, orderBy: [asc(bookingStatusEvents.createdAt)] },
     },
   });
 
@@ -332,17 +358,9 @@ const updateBookingStatusRoute = createRoute({
   },
 });
 
-// Mount admin auth guards on protected booking paths
-bookingRoutes.use('/', async (c, next) => {
-  if (c.req.method === 'GET') return requireAuth(c, next);
-  return next();
-});
-bookingRoutes.use('/{id}', requireAuth);
-bookingRoutes.use('/{id}/status', requireAuth);
-
 bookingRoutes.openapi(updateBookingStatusRoute, async (c) => {
   const { id } = c.req.valid('param');
-  const { status } = c.req.valid('json');
+  const { status, notes } = c.req.valid('json');
   const user = c.get('user');
   const db = getDb(c.env.DB);
 
@@ -371,11 +389,21 @@ bookingRoutes.openapi(updateBookingStatusRoute, async (c) => {
     })
     .where(eq(bookings.bookingId, id));
 
+  // Record the transition in the audit trail, even when the status is unchanged
+  await db.insert(bookingStatusEvents).values({
+    bookingId: id,
+    fromStatus: existing.status,
+    toStatus: status,
+    notes: notes || null,
+    changedBy: user?.adminId ?? null,
+  });
+
   const updated = await db.query.bookings.findFirst({
     where: eq(bookings.bookingId, id),
     with: {
       customer: true,
-      package: true,
+      package: { with: { inclusions: { orderBy: [asc(packageInclusions.sortOrder)] } } },
+      statusEvents: { with: { changedByAdmin: true }, orderBy: [asc(bookingStatusEvents.createdAt)] },
     },
   });
 

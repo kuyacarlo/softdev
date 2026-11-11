@@ -38,10 +38,14 @@ export function AdminDashboard() {
       setUpdatingId(bookingId);
       const updated = await updateBookingStatus(bookingId, newStatus, token);
       setBookings((prev) =>
-        prev.map((b) => (b.bookingId === bookingId ? { ...b, status: updated.status } : b))
+        prev.map((b) =>
+          b.bookingId === bookingId ? { ...b, status: updated.status, statusHistory: updated.statusHistory } : b
+        )
       );
       if (selectedBooking && selectedBooking.bookingId === bookingId) {
-        setSelectedBooking((prev) => (prev ? { ...prev, status: updated.status } : null));
+        setSelectedBooking((prev) =>
+          prev ? { ...prev, status: updated.status, statusHistory: updated.statusHistory } : null
+        );
       }
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Status update failed');
@@ -303,6 +307,26 @@ export function AdminDashboard() {
                   {selectedBooking.trackingToken}
                 </code>
               </div>
+
+              {selectedBooking.statusHistory && selectedBooking.statusHistory.length > 0 && (
+                <div className="p-3 bg-stone-50 rounded-lg">
+                  <span className="text-stone-500 font-medium block mb-2">Status History:</span>
+                  <ol className="space-y-2">
+                    {selectedBooking.statusHistory.map((ev) => (
+                      <li key={ev.eventId} className="text-[11px]">
+                        <span className="font-semibold text-stone-900">
+                          {ev.fromStatus ? `${ev.fromStatus} → ${ev.toStatus}` : ev.toStatus}
+                        </span>
+                        {ev.changedByUsername && (
+                          <span className="text-stone-500"> by {ev.changedByUsername}</span>
+                        )}
+                        {ev.notes && <span className="text-stone-500"> — {ev.notes}</span>}
+                        <div className="text-stone-400 font-mono">{ev.createdAt}</div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
             </div>
 
             <div className="pt-2 flex justify-end">

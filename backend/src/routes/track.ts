@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { eq } from 'drizzle-orm';
+import { eq, asc } from 'drizzle-orm';
 import { getDb } from '../db/index.js';
-import { bookings } from '../db/schema.js';
+import { bookings, packageInclusions, bookingStatusEvents } from '../db/schema.js';
 import type { AppContext } from '../types/env.js';
 import {
   TrackBookingResponseSchema,
@@ -44,7 +44,8 @@ trackRoutes.openapi(trackBookingRoute, async (c) => {
     where: eq(bookings.trackingToken, token),
     with: {
       customer: true,
-      package: true,
+      package: { with: { inclusions: { orderBy: [asc(packageInclusions.sortOrder)] } } },
+      statusEvents: { orderBy: [asc(bookingStatusEvents.createdAt)] },
     },
   });
 
@@ -59,14 +60,7 @@ trackRoutes.openapi(trackBookingRoute, async (c) => {
     );
   }
 
-  let inclusionsArray: string[] | undefined = undefined;
-  if (booking.package.inclusions) {
-    try {
-      inclusionsArray = JSON.parse(booking.package.inclusions);
-    } catch {
-      inclusionsArray = [booking.package.inclusions];
-    }
-  }
+  const inclusionsArray = booking.package.inclusions.map((i) => i.inclusionText);
 
   return c.json(
     {
@@ -76,6 +70,7 @@ trackRoutes.openapi(trackBookingRoute, async (c) => {
         trackingToken: booking.trackingToken,
         status: booking.status as BookingStatus,
         eventDate: booking.eventDate,
+        eventTime: booking.eventTime ?? null,
         venueLocation: booking.venueLocation,
         guestCount: booking.guestCount,
         designThemeNotes: booking.designThemeNotes ?? null,
@@ -87,6 +82,13 @@ trackRoutes.openapi(trackBookingRoute, async (c) => {
         inclusions: inclusionsArray,
         createdAt: booking.createdAt,
         updatedAt: booking.updatedAt,
+        statusHistory: booking.statusEvents.map((e) => ({
+          eventId: e.eventId,
+          fromStatus: e.fromStatus as BookingStatus | null,
+          toStatus: e.toStatus as BookingStatus,
+          notes: e.notes,
+          createdAt: e.createdAt,
+        })),
       },
     },
     200

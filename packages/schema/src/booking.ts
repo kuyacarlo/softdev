@@ -16,6 +16,7 @@ export const CreateBookingSchema = z.object({
     minLead.setDate(minLead.getDate() + MIN_LEAD_TIME_DAYS);
     return target >= minLead;
   }, `Event date must be at least ${MIN_LEAD_TIME_DAYS} days in advance`).openapi({ example: '2026-10-30' }),
+  eventTime: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, 'Event time must be in HH:MM 24-hour format').optional().openapi({ example: '14:00' }),
   venueLocation: z.string().min(5, 'Venue location is required (min 5 characters)').openapi({ example: 'Hiyas Convention Center, Malolos, Bulacan' }),
   guestCount: z.number().int().min(MIN_PAX_COUNT, `Minimum guest count is ${MIN_PAX_COUNT} pax`).openapi({ example: 100 }),
   designThemeNotes: z.string().max(1000).optional().openapi({ example: 'Rustic garden theme with pastel floral accents' }),
@@ -30,12 +31,22 @@ export const CustomerInfoSchema = z.object({
   createdAt: z.string().optional().openapi({ example: '2026-09-01T12:00:00Z' }),
 }).openapi('CustomerInfo');
 
+export const BookingStatusEventSchema = z.object({
+  eventId: z.number().int().openapi({ example: 1 }),
+  fromStatus: z.enum(BOOKING_STATUSES).nullable().optional().openapi({ example: null }),
+  toStatus: z.enum(BOOKING_STATUSES).openapi({ example: 'Pending' }),
+  notes: z.string().nullable().optional().openapi({ example: 'Booking request received' }),
+  changedByUsername: z.string().nullable().optional().openapi({ example: 'admin' }),
+  createdAt: z.string().openapi({ example: '2026-09-01T12:00:00Z' }),
+}).openapi('BookingStatusEvent');
+
 export const BookingRecordSchema = z.object({
   bookingId: z.number().int().openapi({ example: 1 }),
   customerId: z.number().int().openapi({ example: 1 }),
   packageId: z.number().int().openapi({ example: 1 }),
   approvedBy: z.number().int().nullable().optional().openapi({ example: null }),
   eventDate: z.string().openapi({ example: '2026-10-30' }),
+  eventTime: z.string().nullable().optional().openapi({ example: '14:00' }),
   venueLocation: z.string().openapi({ example: 'Hiyas Convention Center, Malolos, Bulacan' }),
   guestCount: z.number().int().openapi({ example: 100 }),
   designThemeNotes: z.string().nullable().optional().openapi({ example: 'Rustic garden theme' }),
@@ -46,6 +57,7 @@ export const BookingRecordSchema = z.object({
   updatedAt: z.string().openapi({ example: '2026-09-01T12:00:00Z' }),
   customer: CustomerInfoSchema.optional(),
   package: CateringPackageSchema.optional(),
+  statusHistory: z.array(BookingStatusEventSchema).optional(),
 }).openapi('BookingRecord');
 
 export const CreateBookingResponseSchema = z.object({
@@ -89,6 +101,7 @@ export const BookingFilterQuerySchema = z.object({
 
 export type CreateBookingInput = z.infer<typeof CreateBookingSchema>;
 export type CustomerInfo = z.infer<typeof CustomerInfoSchema>;
+export type BookingStatusEvent = z.infer<typeof BookingStatusEventSchema>;
 export type BookingRecord = z.infer<typeof BookingRecordSchema>;
 export type CreateBookingResponse = z.infer<typeof CreateBookingResponseSchema>;
 export type BookingDetailResponse = z.infer<typeof BookingDetailResponseSchema>;
