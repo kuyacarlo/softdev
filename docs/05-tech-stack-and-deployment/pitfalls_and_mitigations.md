@@ -101,3 +101,21 @@
 * **Mitigation:**
   * Keep booking insertions in an atomic transaction.
   * Validate capacity inside the insertion transaction before committing the new record.
+
+---
+
+## 5. Hono Routing & Middleware Pitfalls
+
+### ⚠️ Pitfall 5.1: `.use()` Path Syntax Mismatch (OpenAPI `{id}` vs. Hono `:id`)
+* **The Hazard:** `createRoute({ path: '/{id}' })` uses OpenAPI brace syntax, but `app.use(path, middleware)` is plain Hono routing, which expects colon syntax.
+* **The Failure Mode:** `bookingRoutes.use('/{id}', requireAuth)` registers a middleware for the literal, non-matching path string `/{id}` — it never matches a real request like `/1`, so the guard silently never runs. This shipped in production: `GET /api/bookings`, `GET /api/bookings/:id`, and `PATCH /api/bookings/:id/status` were all reachable **without authentication** until caught (2026-11-12) by testing the status-change audit trail and noticing `approvedBy`/`changedBy` were always `null` even for an authenticated admin.
+* **Mitigation:**
+  * Always write `.use()` path patterns in Hono's own syntax (`:id`), never the OpenAPI route's `{id}`.
+  * After adding or changing a guard, verify with an unauthenticated `curl` (expect `401`), not just an authenticated happy-path test — an authenticated request succeeding proves nothing about whether the guard ran.
+
+### ⚠️ Pitfall 5.2: Middleware Registered After the Handler It Protects
+* **The Hazard:** Hono matches routes in registration order. A `.use(path, guard)` call placed *after* the `.openapi(route, handler)` call it's meant to protect is too late — the handler already matches and returns a response before the router ever reaches the guard.
+* **The Failure Mode:** Same silent-bypass symptom as 5.1, but even with the correct `:id` syntax: in `bookings.ts`, `getBookingRoute` (`GET /:id`) was registered at the top of the file, while its `requireAuth` guard was declared ~250 lines further down — so the guard never ran for that route, only for routes registered after it.
+* **Mitigation:**
+  * Register all of a router's auth guards (`.use(...)`) immediately after `export const xRoutes = new OpenAPIHono<...>()`, before any `.openapi(...)` call — never interleaved with or after route handlers.
+  * Treat "does an unauthenticated request get rejected?" as a required manual check whenever a guard is added or a router file is restructured.

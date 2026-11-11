@@ -2,7 +2,7 @@
 
 **Stella's Event Management Services Website**
 
-**Version:** 1.0
+**Version:** 1.1
 **Prepared For:** Casa de Stella Catering Services
 **Prepared By:** Group 2-1 — Lopez, Cyrus Angelo S.; Roque, Francis Benedict S.; Santos, John Carlo; Santos, Mark Kean G.
 **Prepared for Course:** CPE 304/304L — Software Design
@@ -16,6 +16,7 @@
 | Date | Description | Author | Comments |
 | --- | --- | --- | --- |
 | 2026-11-03 | Version 1.0 | Group 2-1 | Reformatted to CPE 304/304L SRS template; content converted from client PDF |
+| 2026-11-12 | Version 1.1 | Group 2-1 | Data model updated to match the implemented backend: `PackageInclusion` and `BookingStatusEvent` tables, `Booking.eventTime`, fulfilling BR-004's status-logging requirement |
 
 ## Document Approval
 
@@ -223,18 +224,28 @@ The website is a new, standalone platform for Casa de Stella Catering Services; 
 
 #### 3.4.2 CateringPackage
 
-- **3.4.2.1 Attributes:** `packageId`, `packageName`, `eventCategory`, `basePrice`, `minPax`, `isAvailable`, `inclusions`.
+- **3.4.2.1 Attributes:** `packageId`, `packageName`, `eventCategory`, `basePrice`, `minPax`, `isAvailable`, `inclusions` (surfaced as an ordered string list, sourced from the related `PackageInclusion` rows rather than stored on the package itself).
 - **3.4.2.2 Functions:** `create()`, `update()`, `delete()`. Reference: 3.2.3.
 
 #### 3.4.3 Booking
 
-- **3.4.3.1 Attributes:** `bookingId`, `customerId`, `packageId`, `approvedBy`, `eventDate`, `venueLocation`, `guestCount`, `designThemeNotes`, `referenceImageUrl`, `trackingToken`, `status`.
+- **3.4.3.1 Attributes:** `bookingId`, `customerId`, `packageId`, `approvedBy`, `eventDate`, `eventTime` (optional), `venueLocation`, `guestCount`, `designThemeNotes`, `referenceImageUrl`, `trackingToken`, `status`, `statusHistory` (ordered list of `BookingStatusEvent`, satisfying BR-004).
 - **3.4.3.2 Functions:** `validate()`, `approve()`, `decline()`, `trackByToken()`. Reference: 3.2.1, 3.3.1.
 
 #### 3.4.4 Administrator
 
 - **3.4.4.1 Attributes:** `adminId`, `username`, `email`, `role`.
 - **3.4.4.2 Functions:** `manageCatalog()`, `manageBookings()`. Reference: 3.2.2, 3.2.3.
+
+#### 3.4.5 PackageInclusion
+
+- **3.4.5.1 Attributes:** `inclusionId`, `packageId`, `inclusionText`, `sortOrder`.
+- **3.4.5.2 Functions:** none (managed as part of `CateringPackage.update()`). Reference: 3.2.3.
+
+#### 3.4.6 BookingStatusEvent
+
+- **3.4.6.1 Attributes:** `eventId`, `bookingId`, `fromStatus` (nullable), `toStatus`, `notes`, `changedBy` (nullable, references `Administrator`), `createdAt`.
+- **3.4.6.2 Functions:** append-only; written automatically on booking creation and on every status transition. Reference: 3.2.1, 3.3.2, BR-004.
 
 ### 3.5 Non-Functional Requirements
 
@@ -277,7 +288,7 @@ The website is a new, standalone platform for Casa de Stella Catering Services; 
 
 ### 3.8 Logical Database Requirements
 
-A relational database is required. Core entities: `Customer`, `CateringPackage`, `Booking`, `Administrator`. Every `Booking` references exactly one `Customer` and one `CateringPackage`, and optionally the `Administrator` who approved it. Booking tracking tokens must be unique. All booking status changes must be logged (BR-004).
+A relational database is required. Core entities: `Customer`, `CateringPackage`, `Booking`, `Administrator`, plus two supporting tables: `PackageInclusion` (one row per catalog bullet, ordered per package) and `BookingStatusEvent` (append-only audit trail of every status transition). Every `Booking` references exactly one `Customer` and one `CateringPackage`, and optionally the `Administrator` who approved it. Booking tracking tokens must be unique. All booking status changes must be logged via `BookingStatusEvent` (BR-004) — a row is written when a booking is created (`fromStatus` null) and on every subsequent status change, carrying the acting administrator and any notes.
 
 ### 3.9 Other Requirements
 
@@ -315,7 +326,7 @@ flowchart LR
 
 ### 4.2 Database Design
 
-Core tables (as implemented in `backend/src/db/schema.ts`): `customer`, `catering_package`, `administrator`, `booking`. `booking` references `customer` and `catering_package` (restricted delete) and optionally `administrator` (nullable `approved_by`).
+Core tables (as implemented in `backend/src/db/schema.ts`): `customer`, `catering_package`, `administrator`, `booking`, `package_inclusion`, `booking_status_event`. `booking` references `customer` and `catering_package` (restricted delete) and optionally `administrator` (nullable `approved_by`). `package_inclusion` references `catering_package` (cascade delete); `booking_status_event` references `booking` (cascade delete) and optionally `administrator` (`changed_by`, set null on delete).
 
 ### 4.3 Entity Relationship (ER) Diagram
 
@@ -323,7 +334,10 @@ Core tables (as implemented in `backend/src/db/schema.ts`): `customer`, `caterin
 erDiagram
     CUSTOMER ||--o{ BOOKING : submits
     CATERING_PACKAGE ||--o{ BOOKING : "is booked as"
+    CATERING_PACKAGE ||--o{ PACKAGE_INCLUSION : lists
     ADMINISTRATOR ||--o{ BOOKING : approves
+    BOOKING ||--o{ BOOKING_STATUS_EVENT : "has history"
+    ADMINISTRATOR ||--o{ BOOKING_STATUS_EVENT : "changed by"
 
     CUSTOMER {
         int customerId PK
@@ -339,16 +353,32 @@ erDiagram
         int minPax
         bool isAvailable
     }
+    PACKAGE_INCLUSION {
+        int inclusionId PK
+        int packageId FK
+        string inclusionText
+        int sortOrder
+    }
     BOOKING {
         int bookingId PK
         int customerId FK
         int packageId FK
         int approvedBy FK
         string eventDate
+        string eventTime
         string venueLocation
         int guestCount
         string trackingToken
         string status
+    }
+    BOOKING_STATUS_EVENT {
+        int eventId PK
+        int bookingId FK
+        string fromStatus
+        string toStatus
+        string notes
+        int changedBy FK
+        string createdAt
     }
     ADMINISTRATOR {
         int adminId PK
@@ -437,6 +467,7 @@ classDiagram
     class Booking {
         +int bookingId
         +String eventDate
+        +String eventTime
         +String venueLocation
         +int guestCount
         +String trackingToken
@@ -454,10 +485,25 @@ classDiagram
         +manageCatalog()
         +manageBookings()
     }
+    class PackageInclusion {
+        +int inclusionId
+        +String inclusionText
+        +int sortOrder
+    }
+    class BookingStatusEvent {
+        +int eventId
+        +String fromStatus
+        +String toStatus
+        +String notes
+        +String createdAt
+    }
 
     Customer "1" --> "*" Booking : submits
     CateringPackage "1" --> "*" Booking : booked as
+    CateringPackage "1" --> "*" PackageInclusion : lists
     Administrator "0..1" --> "*" Booking : approves
+    Booking "1" --> "*" BookingStatusEvent : "has history"
+    Administrator "0..1" --> "*" BookingStatusEvent : changes
 ```
 
 ---
