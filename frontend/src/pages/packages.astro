@@ -2,11 +2,11 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PackageCard from '../components/PackageCard.astro';
 import { getPackages } from '../lib/api-client';
-import { EVENT_CATEGORIES, type EventCategory } from '@stella/schema';
+import { EVENT_CATEGORIES, type CateringPackage } from '@stella/schema';
 
 const selectedCategory = Astro.url.searchParams.get('category') || undefined;
 
-let packages = [];
+let packages: CateringPackage[] = [];
 try {
   packages = await getPackages(selectedCategory);
 } catch {

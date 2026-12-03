@@ -274,7 +274,7 @@ export function AdminPackageManager() {
                   <input
                     type="number"
                     value={form.basePrice}
-                    onChange={(e) => setForm({ ...form, totalPrice: undefined, basePrice: Number(e.target.value) })}
+                    onChange={(e) => setForm({ ...form, basePrice: Number(e.target.value) })}
                     className="w-full rounded-lg border border-stone-300 p-2.5 text-xs text-stone-900 font-mono"
                     required
                   />
