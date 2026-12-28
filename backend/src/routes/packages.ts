@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, asc } from 'drizzle-orm';
 import { getDb } from '../db/index.js';
-import { cateringPackages, bookings } from '../db/schema.js';
+import { cateringPackages, packageInclusions, bookings } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
 import type { AppContext } from '../types/env.js';
 import {
@@ -18,17 +18,22 @@ import {
 
 export const packageRoutes = new OpenAPIHono<AppContext>();
 
-// Helper to deserialize package database record
-function formatPackage(pkg: typeof cateringPackages.$inferSelect) {
-  let inclusionsArray: string[] | undefined = undefined;
-  if (pkg.inclusions) {
-    try {
-      inclusionsArray = JSON.parse(pkg.inclusions);
-    } catch {
-      inclusionsArray = [pkg.inclusions];
-    }
-  }
+// Mount admin auth guards before any handler is registered. Hono's router
+// matches in registration order, so a guard added after its route would
+// never run for that route.
+packageRoutes.use('/', async (c, next) => {
+  if (c.req.method === 'POST') return requireAuth(c, next);
+  return next();
+});
+packageRoutes.use('/:id', async (c, next) => {
+  if (['PUT', 'DELETE'].includes(c.req.method)) return requireAuth(c, next);
+  return next();
+});
 
+// Helper to deserialize a package record with its ordered inclusions relation
+function formatPackage(
+  pkg: typeof cateringPackages.$inferSelect & { inclusions?: { inclusionText: string }[] }
+) {
   return {
     packageId: pkg.packageId,
     packageName: pkg.packageName,
@@ -36,9 +41,19 @@ function formatPackage(pkg: typeof cateringPackages.$inferSelect) {
     basePrice: pkg.basePrice,
     minPax: pkg.minPax,
     isAvailable: Boolean(pkg.isAvailable),
-    inclusions: inclusionsArray,
+    inclusions: pkg.inclusions?.map((i) => i.inclusionText),
     createdAt: pkg.createdAt,
   };
+}
+
+// Replaces a package's inclusion rows with the given ordered list
+async function replaceInclusions(db: ReturnType<typeof getDb>, packageId: number, inclusions: string[]) {
+  await db.delete(packageInclusions).where(eq(packageInclusions.packageId, packageId));
+  if (inclusions.length > 0) {
+    await db.insert(packageInclusions).values(
+      inclusions.map((inclusionText, sortOrder) => ({ packageId, inclusionText, sortOrder }))
+    );
+  }
 }
 
 // 1. GET /api/packages - List catering packages
@@ -75,6 +90,9 @@ packageRoutes.openapi(listPackagesRoute, async (c) => {
   const packageRecords = await db.query.cateringPackages.findMany({
     where: query,
     orderBy: (pkgs, { asc }) => [asc(pkgs.packageId)],
+    with: {
+      inclusions: { orderBy: [asc(packageInclusions.sortOrder)] },
+    },
   });
 
   return c.json(
@@ -116,6 +134,9 @@ packageRoutes.openapi(getPackageRoute, async (c) => {
 
   const pkg = await db.query.cateringPackages.findFirst({
     where: eq(cateringPackages.packageId, id),
+    with: {
+      inclusions: { orderBy: [asc(packageInclusions.sortOrder)] },
+    },
   });
 
   if (!pkg) {
@@ -167,11 +188,6 @@ const createPackageRoute = createRoute({
   },
 });
 
-packageRoutes.use('/', async (c, next) => {
-  if (c.req.method === 'POST') return requireAuth(c, next);
-  return next();
-});
-
 packageRoutes.openapi(createPackageRoute, async (c) => {
   const data = c.req.valid('json');
   const db = getDb(c.env.DB);
@@ -185,14 +201,17 @@ packageRoutes.openapi(createPackageRoute, async (c) => {
         basePrice: data.basePrice,
         minPax: data.minPax,
         isAvailable: data.isAvailable ?? true,
-        inclusions: data.inclusions ? JSON.stringify(data.inclusions) : null,
       })
       .returning();
+
+    if (data.inclusions && data.inclusions.length > 0) {
+      await replaceInclusions(db, inserted.packageId, data.inclusions);
+    }
 
     return c.json(
       {
         success: true as const,
-        data: formatPackage(inserted),
+        data: formatPackage({ ...inserted, inclusions: (data.inclusions ?? []).map((inclusionText) => ({ inclusionText })) }),
       },
       201
     );
@@ -241,11 +260,6 @@ const updatePackageRoute = createRoute({
   },
 });
 
-packageRoutes.use('/{id}', async (c, next) => {
-  if (['PUT', 'DELETE'].includes(c.req.method)) return requireAuth(c, next);
-  return next();
-});
-
 packageRoutes.openapi(updatePackageRoute, async (c) => {
   const { id } = c.req.valid('param');
   const data = c.req.valid('json');
@@ -272,18 +286,27 @@ packageRoutes.openapi(updatePackageRoute, async (c) => {
   if (data.basePrice !== undefined) updateValues.basePrice = data.basePrice;
   if (data.minPax !== undefined) updateValues.minPax = data.minPax;
   if (data.isAvailable !== undefined) updateValues.isAvailable = data.isAvailable;
-  if (data.inclusions !== undefined) updateValues.inclusions = JSON.stringify(data.inclusions);
 
-  const [updated] = await db
-    .update(cateringPackages)
-    .set(updateValues)
-    .where(eq(cateringPackages.packageId, id))
-    .returning();
+  const [updated] =
+    Object.keys(updateValues).length > 0
+      ? await db.update(cateringPackages).set(updateValues).where(eq(cateringPackages.packageId, id)).returning()
+      : [existing];
+
+  if (data.inclusions !== undefined) {
+    await replaceInclusions(db, id, data.inclusions);
+  }
+
+  const withInclusions = await db.query.cateringPackages.findFirst({
+    where: eq(cateringPackages.packageId, id),
+    with: {
+      inclusions: { orderBy: [asc(packageInclusions.sortOrder)] },
+    },
+  });
 
   return c.json(
     {
       success: true as const,
-      data: formatPackage(updated),
+      data: formatPackage(withInclusions ?? updated),
     },
     200
   );

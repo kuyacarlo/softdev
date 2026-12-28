@@ -109,7 +109,7 @@ describe('Casa de Stella Backend API Integration Tests', () => {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          packageName: 'Grand Emerald Wedding Package',
+          packageName: 'Test Fixture Wedding Package',
           eventCategory: 'Wedding',
           basePrice: 55000,
           minPax: 50,
@@ -123,7 +123,7 @@ describe('Casa de Stella Backend API Integration Tests', () => {
     expect(createRes.status).toBe(201);
     const createBody = (await createRes.json()) as any;
     expect(createBody.success).toBe(true);
-    expect(createBody.data.packageName).toBe('Grand Emerald Wedding Package');
+    expect(createBody.data.packageName).toBe('Test Fixture Wedding Package');
     const packageId = createBody.data.packageId;
 
     // List packages (Public)
@@ -131,13 +131,13 @@ describe('Casa de Stella Backend API Integration Tests', () => {
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as any;
     expect(listBody.success).toBe(true);
-    expect(listBody.data.length).toBe(1);
+    expect(listBody.data.some((p: any) => p.packageName === 'Test Fixture Wedding Package')).toBe(true);
 
     // Get package by ID (Public)
     const getRes = await app.request(`/api/packages/${packageId}`, {}, env);
     expect(getRes.status).toBe(200);
     const getBody = (await getRes.json()) as any;
-    expect(getBody.data.packageName).toBe('Grand Emerald Wedding Package');
+    expect(getBody.data.packageName).toBe('Test Fixture Wedding Package');
   });
 
   it('POST /api/bookings should enforce 7-day lead time and min guest count rules', async () => {

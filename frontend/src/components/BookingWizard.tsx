@@ -29,6 +29,7 @@ export function BookingWizard({ initialPackageId }: Props) {
     contactNumber: '',
     email: '',
     eventDate: minDateString,
+    eventTime: '',
     venueLocation: '',
     guestCount: 50,
     designThemeNotes: '',
@@ -97,7 +98,7 @@ export function BookingWizard({ initialPackageId }: Props) {
 
     try {
       setSubmitting(true);
-      const res = await createBooking(formData);
+      const res = await createBooking({ ...formData, eventTime: formData.eventTime || undefined });
       setSuccessResult(res);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to submit booking request.');
@@ -203,7 +204,7 @@ export function BookingWizard({ initialPackageId }: Props) {
           <h3 className="text-lg font-serif font-bold text-stone-900 border-b border-stone-100 pb-2">
             2. Event Logistics
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             <div>
               <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-2">
                 Event Date (Min. 7 Days Lead Time)
@@ -216,6 +217,19 @@ export function BookingWizard({ initialPackageId }: Props) {
                 onChange={handleChange}
                 className="w-full rounded-lg border border-stone-300 px-4 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900"
                 required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-2">
+                Event Time (Optional)
+              </label>
+              <input
+                type="time"
+                name="eventTime"
+                value={formData.eventTime || ''}
+                onChange={handleChange}
+                className="w-full rounded-lg border border-stone-300 px-4 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900 font-mono"
               />
             </div>
 

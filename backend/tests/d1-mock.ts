@@ -1,23 +1,29 @@
 import Database from 'better-sqlite3';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { D1Database, D1PreparedStatement, D1Response, D1Result } from '@cloudflare/workers-types';
 
 export function createMockD1(): D1Database {
   const sqlite = new Database(':memory:');
 
-  // Load and execute migration SQL
-  const migrationPath = join(__dirname, '../drizzle/0000_futuristic_cardiac.sql');
-  const migrationSql = readFileSync(migrationPath, 'utf8');
-  
-  // Split statements by statement breakpoint or semicolon
-  const statements = migrationSql
-    .split('--> statement-breakpoint')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  // Load and execute every migration SQL file, in order, same as wrangler d1 migrations apply
+  const drizzleDir = join(__dirname, '../drizzle');
+  const migrationFiles = readdirSync(drizzleDir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
 
-  for (const statement of statements) {
-    sqlite.exec(statement);
+  for (const file of migrationFiles) {
+    const migrationSql = readFileSync(join(drizzleDir, file), 'utf8');
+
+    // Split statements by statement breakpoint or semicolon
+    const statements = migrationSql
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    for (const statement of statements) {
+      sqlite.exec(statement);
+    }
   }
 
   // Implementation of D1 interface over better-sqlite3
